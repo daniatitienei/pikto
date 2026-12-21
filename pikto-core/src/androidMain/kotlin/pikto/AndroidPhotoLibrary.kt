@@ -60,18 +60,22 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
         val orderBy = "CASE WHEN ${MediaStore.MediaColumns.DATE_TAKEN} > 0 " +
             "THEN ${MediaStore.MediaColumns.DATE_TAKEN} " +
             "ELSE ${MediaStore.MediaColumns.DATE_ADDED} * 1000 END $direction"
+        val burstSelection = query.burstId?.let { burstId ->
+            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?" to arrayOf("%$BURST_MARKER$burstId%")
+        }
         val imageCursor = if (query.wantsImages) {
             resolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 imageProjection(),
-                null,
-                null,
+                burstSelection?.first,
+                burstSelection?.second,
                 orderBy,
             )
         } else {
             null
         }
-        val videoCursor = if (query.wantsVideos) {
+        // A burst is stills only, so asking for one never touches the video table.
+        val videoCursor = if (query.wantsVideos && query.burstId == null) {
             resolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 videoProjection(),
@@ -114,7 +118,7 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
                 if (takeImage) hasImage = cursor.moveToNext() else hasVideo = cursor.moveToNext()
 
                 if (batch.size < batchSize) continue
-                emit(LibraryUpdate.Assets(batch))
+                emit(LibraryUpdate.Assets(withXmpSubtypes(batch)))
                 batch = mutableListOf()
                 batchSize = query.batching.nextSize(batchSize)
             }
@@ -122,7 +126,7 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
             imageCursor?.close()
             videoCursor?.close()
         }
-        if (batch.isNotEmpty()) emit(LibraryUpdate.Assets(batch))
+        if (batch.isNotEmpty()) emit(LibraryUpdate.Assets(withXmpSubtypes(batch)))
         if (query.includeAlbums) {
             emit(LibraryUpdate.Albums(albumSnapshot(albumNamesById, albumIdsByAssetId)))
         }
@@ -179,6 +183,8 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
             MediaStore.Images.Media.HEIGHT,
             MediaStore.Images.Media.BUCKET_ID,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Images.Media.DISPLAY_NAME,
         )
         val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Images.Media.RELATIVE_PATH
@@ -201,15 +207,88 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
         MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
     )
 
-    private fun Cursor.toImageAsset(includeSizes: Boolean): PhotoAsset = PhotoAsset(
-        id = longValue(MediaStore.Images.Media._ID).toString(),
-        createdAt = Instant.fromEpochMilliseconds(takenAtMillis()),
-        width = longValue(MediaStore.Images.Media.WIDTH).toInt(),
-        height = longValue(MediaStore.Images.Media.HEIGHT).toInt(),
-        mediaType = MediaType.IMAGE,
-        sizeBytes = if (includeSizes) longValue(MediaStore.Images.Media.SIZE) else null,
-        isScreenshot = isScreenshot(),
-    )
+    /**
+     * [PhotoSubtype.LIVE] and [PhotoSubtype.DEPTH] are only known from XMP, so on API 30+ they are
+     * filled in per batch by [withXmpSubtypes]. Below that there is no XMP column, and a Motion
+     * Photo can only be told by the name the Motion Photo spec asks cameras to give it.
+     */
+    private fun Cursor.toImageAsset(includeSizes: Boolean): PhotoAsset {
+        val displayName = stringValue(MediaStore.Images.Media.DISPLAY_NAME)
+        val subtypes = buildSet {
+            if (stringValue(MediaStore.Images.Media.MIME_TYPE).lowercase() in RAW_MIME_TYPES) {
+                add(PhotoSubtype.RAW)
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && MOTION_PHOTO_NAME.matches(displayName)) {
+                add(PhotoSubtype.LIVE)
+            }
+        }
+        return PhotoAsset(
+            id = longValue(MediaStore.Images.Media._ID).toString(),
+            createdAt = Instant.fromEpochMilliseconds(takenAtMillis()),
+            width = longValue(MediaStore.Images.Media.WIDTH).toInt(),
+            height = longValue(MediaStore.Images.Media.HEIGHT).toInt(),
+            mediaType = MediaType.IMAGE,
+            sizeBytes = if (includeSizes) longValue(MediaStore.Images.Media.SIZE) else null,
+            isScreenshot = isScreenshot(),
+            subtypes = subtypes,
+            burstId = burstIdFromName(displayName),
+        )
+    }
+
+    /**
+     * Adds what the XMP of each still in [batch] says about it, in one query per subtype scoped to
+     * the batch's own rows. Scoping is the point: a `LIKE` over the XMP of the whole library is a
+     * scan of every photo's metadata, and doing it up front would cost the first batch its
+     * time-to-first-pixel. Per batch it costs what the batch costs.
+     *
+     * The match runs inside MediaProvider, so not a byte of XMP crosses into this process.
+     */
+    private fun withXmpSubtypes(batch: List<PhotoAsset>): List<PhotoAsset> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return batch
+        val rowIds = batch.filterNot(PhotoAsset::isVideo).map { mediaStoreRowId(it.id) }
+        if (rowIds.isEmpty()) return batch
+        val live = rowIdsWithXmp(rowIds, MOTION_PHOTO_XMP_MARKERS)
+        val depth = rowIdsWithXmp(rowIds, DEPTH_XMP_MARKERS)
+        if (live.isEmpty() && depth.isEmpty()) return batch
+        return batch.map { asset ->
+            if (asset.isVideo) return@map asset
+            val rowId = mediaStoreRowId(asset.id)
+            val added = buildSet {
+                if (rowId in live) add(PhotoSubtype.LIVE)
+                if (rowId in depth) add(PhotoSubtype.DEPTH)
+            }
+            if (added.isEmpty()) asset else asset.copy(subtypes = asset.subtypes + added)
+        }
+    }
+
+    /**
+     * The ids are numbers this process produced, so they go into the selection literally rather
+     * than as arguments, which keeps a 2,000-row batch clear of SQLite's bound-argument limit.
+     */
+    private fun rowIdsWithXmp(rowIds: List<Long>, markers: List<String>): Set<Long> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptySet()
+        val xmp = MediaStore.Images.Media.XMP
+        val selection = "${MediaStore.Images.Media._ID} IN (${rowIds.joinToString(",")}) AND (" +
+            markers.joinToString(" OR ") { "$xmp LIKE ?" } + ")"
+        val arguments = markers.map { "%$it%" }.toTypedArray()
+        return try {
+            resolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID),
+                selection,
+                arguments,
+                null,
+            )?.use { cursor ->
+                buildSet { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            } ?: emptySet()
+        } catch (_: Exception) {
+            // A provider that refuses the selection costs the badges, not the listing.
+            emptySet()
+        }
+    }
+
+    private fun burstIdFromName(displayName: String): String? =
+        BURST_NAME.find(displayName)?.groupValues?.get(1)
 
     private fun Cursor.toVideoAsset(includeSizes: Boolean): PhotoAsset = PhotoAsset(
         id = videoAssetId(longValue(MediaStore.Video.Media._ID)),
@@ -335,6 +414,50 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
     }
 
     private companion object {
+        /**
+         * Pixel names every frame of a burst after the same capture timestamp, as in
+         * `00001IMG_00001_BURST20201231235959123.jpg`, and that timestamp is the only thing tying
+         * the frames together. Eight or more digits, so a frame counter is never taken for it.
+         */
+        const val BURST_MARKER = "BURST"
+        val BURST_NAME = Regex("""$BURST_MARKER(\d{8,})""")
+
+        /**
+         * The Motion Photo spec asks writers to end the name in `MP` (Pixel writes `.MP.jpg`), and
+         * the older Google Camera format starts it with `MVIMG_`.
+         */
+        val MOTION_PHOTO_NAME = Regex("""(?i)^MVIMG_.*|.*[._]MP\.(jpe?g|heic|heif|avif)$""")
+
+        /**
+         * `MotionPhoto` is the Motion Photo 1.0 flag and container semantic; `MicroVideo` is the
+         * flag of the format before it, which Google Camera wrote until 2021.
+         */
+        val MOTION_PHOTO_XMP_MARKERS = listOf("MotionPhoto", "MicroVideo")
+
+        /**
+         * The namespace URIs rather than the prefixes, because a writer may pick any prefix. The
+         * first is Dynamic Depth, the second the 2014 depth map format it replaced.
+         */
+        val DEPTH_XMP_MARKERS = listOf(
+            "ns.google.com/photos/dd/1.0/depthmap",
+            "ns.google.com/photos/1.0/depthmap",
+        )
+
+        /** What MediaStore reports for the camera RAW formats it recognises. */
+        val RAW_MIME_TYPES = setOf(
+            "image/x-adobe-dng",
+            "image/x-canon-cr2",
+            "image/x-canon-cr3",
+            "image/x-nikon-nef",
+            "image/x-nikon-nrw",
+            "image/x-sony-arw",
+            "image/x-panasonic-rw2",
+            "image/x-olympus-orf",
+            "image/x-fuji-raf",
+            "image/x-pentax-pef",
+            "image/x-samsung-srw",
+        )
+
         /** Folders other apps dump into, which fill up without anyone deciding to keep anything. */
         val APP_FOLDERS = listOf(
             "whatsapp",

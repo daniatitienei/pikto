@@ -67,6 +67,9 @@ public data class BatchStrategy(
  *   most expensive pass on iOS by a wide margin: there is no way to ask an asset which collections
  *   hold it, so every collection has to be walked. Arrives in [LibraryUpdate.Albums].
  * @property batching How the assets are cut into emissions.
+ * @property burstId Only the frames of this burst, from a [PhotoAsset.burstId], and every one of
+ *   them, including the ones iOS hides from an ordinary listing. `null` means the whole library.
+ *   [loadBurst] is the shorthand.
  */
 public data class MediaQuery(
     val mediaTypes: Set<MediaType> = setOf(MediaType.IMAGE, MediaType.VIDEO),
@@ -74,6 +77,7 @@ public data class MediaQuery(
     val includeSizes: Boolean = true,
     val includeAlbums: Boolean = false,
     val batching: BatchStrategy = BatchStrategy.Default,
+    val burstId: String? = null,
 ) {
     internal val wantsImages: Boolean get() = MediaType.IMAGE in mediaTypes
     internal val wantsVideos: Boolean get() = MediaType.VIDEO in mediaTypes

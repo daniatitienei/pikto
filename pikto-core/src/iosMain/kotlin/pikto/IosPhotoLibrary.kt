@@ -15,18 +15,23 @@ import platform.Photos.PHAccessLevelReadWrite
 import platform.Photos.PHAsset
 import platform.Photos.PHAssetChangeRequest
 import platform.Photos.PHAssetCollection
+import platform.Photos.PHAssetCollectionSubtype
 import platform.Photos.PHAssetCollectionSubtypeAny
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumAnimated
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumBursts
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumDepthEffect
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumLivePhotos
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumPanoramas
+import platform.Photos.PHAssetCollectionSubtypeSmartAlbumRAW
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumScreenshots
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumSelfPortraits
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumSlomoVideos
 import platform.Photos.PHAssetCollectionSubtypeSmartAlbumTimelapses
 import platform.Photos.PHAssetCollectionTypeAlbum
 import platform.Photos.PHAssetCollectionTypeSmartAlbum
+import platform.Photos.PHAssetMediaSubtype
+import platform.Photos.PHAssetMediaSubtypePhotoDepthEffect
+import platform.Photos.PHAssetMediaSubtypePhotoLive
 import platform.Photos.PHAssetMediaTypeImage
 import platform.Photos.PHAssetMediaTypeVideo
 import platform.Photos.PHAssetResource
@@ -63,7 +68,18 @@ internal class IosPhotoLibrary : PhotoLibrary {
     override fun stream(query: MediaQuery): Flow<LibraryUpdate> = flow {
         if (query.mediaTypes.isEmpty()) return@flow
 
-        val screenshotIds = if (query.wantsImages) fetchScreenshotIds() else emptySet()
+        // PhotoKit has no per-asset flag for either, only a smart album, so each is one fetch up
+        // front rather than a question per asset.
+        val screenshotIds = if (query.wantsImages) {
+            fetchSmartAlbumAssetIds(PHAssetCollectionSubtypeSmartAlbumScreenshots)
+        } else {
+            emptySet()
+        }
+        val rawIds = if (query.wantsImages) {
+            fetchSmartAlbumAssetIds(PHAssetCollectionSubtypeSmartAlbumRAW)
+        } else {
+            emptySet()
+        }
         val assets = fetchAssets(query)
 
         var index = 0
@@ -72,7 +88,7 @@ internal class IosPhotoLibrary : PhotoLibrary {
             val end = minOf(index.toLong() + batchSize, assets.size.toLong()).toInt()
             emit(
                 LibraryUpdate.Assets(
-                    assets.subList(index, end).map { it.toPhotoAsset(screenshotIds) },
+                    assets.subList(index, end).map { it.toPhotoAsset(screenshotIds, rawIds) },
                 ),
             )
             index = end
@@ -129,9 +145,15 @@ internal class IosPhotoLibrary : PhotoLibrary {
                     ascending = query.sortOrder == SortOrder.OLDEST_FIRST,
                 ),
             )
+            // Left off, Photos returns only the frame it picked to stand for the burst, plus any
+            // the user kept by hand. Asking for one burst means asking for all of it.
+            includeAllBurstAssets = query.burstId != null
         }
+        val result = query.burstId
+            ?.let { PHAsset.fetchAssetsWithBurstIdentifier(it, options) }
+            ?: PHAsset.fetchAssetsWithOptions(options)
         return buildList {
-            PHAsset.fetchAssetsWithOptions(options).enumerateObjectsUsingBlock { asset, _, _ ->
+            result.enumerateObjectsUsingBlock { asset, _, _ ->
                 (asset as? PHAsset)?.let(::add)
             }
         }
@@ -150,10 +172,10 @@ internal class IosPhotoLibrary : PhotoLibrary {
         else -> NSPredicate.predicateWithFormat("mediaType == %d", PHAssetMediaTypeVideo)
     }
 
-    private fun fetchScreenshotIds(): Set<String> {
+    private fun fetchSmartAlbumAssetIds(subtype: PHAssetCollectionSubtype): Set<String> {
         val collections = PHAssetCollection.fetchAssetCollectionsWithType(
             PHAssetCollectionTypeSmartAlbum,
-            PHAssetCollectionSubtypeSmartAlbumScreenshots,
+            subtype,
             null,
         )
         val ids = mutableSetOf<String>()
@@ -217,7 +239,7 @@ internal class IosPhotoLibrary : PhotoLibrary {
     }
 
     /** [PhotoAsset.sizeBytes] stays null here and is filled in by a later [LibraryUpdate.Sizes]. */
-    private fun PHAsset.toPhotoAsset(screenshotIds: Set<String>): PhotoAsset {
+    private fun PHAsset.toPhotoAsset(screenshotIds: Set<String>, rawIds: Set<String>): PhotoAsset {
         val isVideo = mediaType == PHAssetMediaTypeVideo
         return PhotoAsset(
             id = localIdentifier,
@@ -228,8 +250,19 @@ internal class IosPhotoLibrary : PhotoLibrary {
             sizeBytes = null,
             durationMillis = if (isVideo) (duration * 1000).toLong() else 0L,
             isScreenshot = !isVideo && localIdentifier in screenshotIds,
+            subtypes = if (isVideo) emptySet() else photoSubtypes(rawIds),
+            burstId = burstIdentifier,
         )
     }
+
+    private fun PHAsset.photoSubtypes(rawIds: Set<String>): Set<PhotoSubtype> = buildSet {
+        if (hasMediaSubtype(PHAssetMediaSubtypePhotoLive)) add(PhotoSubtype.LIVE)
+        if (hasMediaSubtype(PHAssetMediaSubtypePhotoDepthEffect)) add(PhotoSubtype.DEPTH)
+        if (localIdentifier in rawIds) add(PhotoSubtype.RAW)
+    }
+
+    private fun PHAsset.hasMediaSubtype(subtype: PHAssetMediaSubtype): Boolean =
+        mediaSubtypes and subtype != 0uL
 
     private fun PHAsset.createdAtInstant(): Instant {
         val seconds = creationDate?.timeIntervalSince1970 ?: 0.0

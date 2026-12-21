@@ -46,6 +46,26 @@ public suspend fun PhotoLibrary.loadAll(query: MediaQuery = MediaQuery()): List<
 }
 
 /**
+ * Every frame of the burst [burstId], oldest first, sizes included.
+ *
+ * The two platforms list bursts differently, and this is what evens them out. iOS shows one frame
+ * per burst in an ordinary listing, the one Photos picked to stand for it, while Android lists
+ * every frame on its own. Either way, every frame in the result carries the same
+ * [PhotoAsset.burstId], and this returns all of them.
+ *
+ * ```kotlin
+ * asset.burstId?.let { frames = library.loadBurst(it) }
+ * ```
+ */
+public suspend fun PhotoLibrary.loadBurst(burstId: String): List<PhotoAsset> = loadAll(
+    MediaQuery(
+        mediaTypes = setOf(MediaType.IMAGE),
+        sortOrder = SortOrder.OLDEST_FIRST,
+        burstId = burstId,
+    ),
+)
+
+/**
  * The library as a list that grows, re-emitted every time more of it arrives.
  *
  * This is [PhotoLibrary.stream] folded into the shape a list UI actually wants: each emission is
