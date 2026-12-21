@@ -19,13 +19,36 @@ All notable changes to Pikto are recorded here. The format follows
   `PhotoImageLoader.downloadProgress` report how far a photo's original has come down, and
   `VideoPlaybackState.downloadProgress` does the same for a clip. Always `null` on Android.
 
+- **pikto-core:** `PhotoAsset.subtypes` says whether a photo is a Live Photo (a Motion Photo on
+  Android), a RAW original or carries a depth map, with `isLive`, `isRaw` and `hasDepth` as
+  shorthands. `PhotoAsset.burstId` ties the frames of a burst together, and `loadBurst()` (or
+  `MediaQuery.burstId`) returns every frame of one, including those iOS leaves out of a listing.
+- **pikto-video:** `VideoPlayer` plays the motion of a Live Photo or Motion Photo when given the
+  photo's own id.
+- **pikto-images:** `rememberDepthMap()` and `PhotoImageLoader.loadDepthMap()` read a photo's depth
+  map as a greyscale image, near bright and far dark. iOS reads the disparity any depth-capturing
+  camera writes; Android reads Dynamic Depth 1.0 and Google's older depth format.
+- **pikto-images:** `LivePhotoBadge`, and a `PhotoImage(asset, ...)` overload that draws it over
+  Live Photos. `showLiveBadge = false` turns it off.
+
+### Fixed
+
+- **pikto-core:** on Android, photos and videos without a capture date (downloads, anything saved
+  from a messaging app) are listed by the date they were added, in order with the rest. They used
+  to be pushed to the end of the list regardless of `sortOrder`, and could break the order of the
+  merged photo and video stream.
+
 ### Changed
 
+- `PhotoAsset` and `MediaQuery` gained fields with defaults, so source that builds them compiles
+  unchanged, but code compiled against 1.0 that calls their constructors or `copy` has to be
+  rebuilt against 1.1.
 - **Consuming apps now need `compileSdk 37.1`.** Compose Multiplatform 1.13 is built on Jetpack
   Compose 1.13, whose AAR metadata refuses any module compiled against less than API 37.1. It
   reaches you through `pikto-images` and `pikto-video` whether or not you name Compose yourself.
   With AGP 9 that is `compileSdk { version = release(37) { minorApiLevel = 1 } }`. `minSdk` stays
   at 24 and nothing changes at runtime.
+- **Consuming projects now need Kotlin 2.5.0**, the version Pikto is compiled with.
 - Toolchain moved to Kotlin 2.5.0, Compose Multiplatform 1.13.0, AGP 9.5.3, Gradle 9.9.4,
   `androidx.core` 1.20.0, `androidx.activity` 1.13.1 and Dokka 2.3.1.
 - **pikto-core:** depends on `androidx.core:core` rather than `core-ktx`, which has been an empty

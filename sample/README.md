@@ -13,6 +13,10 @@ What it exercises:
   with one player mounted for the whole screen.
 - **Deleting**, both single-asset from the viewer and batched from a grid selection, with the
   platform confirmation sheet either way.
+- **Duplicates**, grouped from metadata through `findDuplicateGroups`.
+- **Live Photos, RAW, depth and bursts**: the Live badge on the grid, press and hold to play a Live
+  Photo, a toggle between a photo and its depth map, and a strip of every frame of a burst.
+- **iCloud downloads**, with progress in the viewer while an original comes down.
 
 ## Running it
 

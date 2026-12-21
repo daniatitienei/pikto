@@ -298,6 +298,8 @@ data class PhotoAsset(
     val sizeBytes: Long?,    // Null until a Sizes update fills it in.
     val durationMillis: Long,
     val isScreenshot: Boolean,
+    val subtypes: Set<PhotoSubtype>, // LIVE, RAW, DEPTH. Empty for videos.
+    val burstId: String?,    // Shared by the frames of one burst.
 )
 ```
 
@@ -451,6 +453,86 @@ surface is under no obligation to honour. Hiding has to happen in the view's own
 
 ---
 
+## 📷 Live Photos, RAW, depth and bursts
+
+Every `PhotoAsset` says what it carries beyond its pixels:
+
+```kotlin
+asset.isLive    // A Live Photo on iOS, a Motion Photo on Android.
+asset.isRaw     // DNG, Apple ProRAW, or a RAW+JPEG pair on iOS.
+asset.hasDepth  // A Portrait shot, or anything else with a depth map.
+asset.burstId   // Non-null for each frame of a burst.
+```
+
+### 🔴 The Live badge
+
+Pass the asset itself instead of its id and `PhotoImage` marks Live Photos the way the Photos app
+does: the concentric mark alone on a thumbnail, the mark with `LIVE` on a full-size image.
+
+```kotlin
+PhotoImage(asset, ImageSize.Thumbnail(320), contentDescription = null)
+
+// Not wanted, or wanted somewhere else:
+PhotoImage(asset, ImageSize.Full, contentDescription = null, showLiveBadge = false)
+LivePhotoBadge(Modifier.align(Alignment.TopStart))
+```
+
+### ▶️ Playing the motion
+
+`VideoPlayer` plays a Live Photo's motion when handed the photo's own id. No other id is
+involved: on iOS Pikto writes the paired clip out of PhotoKit, on Android Media3 reads the video
+embedded in the Motion Photo file. Draw the still underneath and show the player while the user
+presses, the way the Photos app does:
+
+```kotlin
+val playingId = if (isPressing) asset.id else null
+val state = rememberVideoPlaybackState(playingId)
+
+Box(Modifier.fillMaxSize()) {
+    PhotoImage(asset, ImageSize.Full, contentDescription = null, Modifier.fillMaxSize())
+    VideoPlayer(
+        assetId = playingId,
+        state = state,
+        isVisible = playingId != null && state.hasRenderedFirstFrame,
+        modifier = Modifier.fillMaxSize(),
+        repeat = false,
+    )
+}
+```
+
+### 🌗 Depth maps
+
+```kotlin
+val depth: ImageBitmap? = rememberDepthMap(asset.id)
+```
+
+A greyscale image, near bright and far dark, usually a few hundred pixels a side. Draw it scaled to
+the photo's box. `null` while loading and for photos with no depth map Pikto can read.
+
+### 🎞️ Bursts
+
+A listing shows one frame per burst on iOS (the one the Photos app shows) and every frame on
+Android. Either way, `loadBurst` returns all of them, oldest first:
+
+```kotlin
+val frames: List<PhotoAsset> = library.loadBurst(asset.burstId!!)
+```
+
+### 🔎 How each one is detected
+
+| | iOS | Android |
+| --- | --- | --- |
+| **Live** | The asset's Live Photo subtype | Motion Photo XMP on Android 11+, the `.MP.jpg` / `MVIMG_` file name below that |
+| **RAW** | The RAW smart album | A RAW MIME type: DNG, CR2, NEF, ARW and the rest |
+| **Depth** | The asset's depth effect subtype | Dynamic Depth or Google's older depth XMP, Android 11+ only |
+| **Burst** | PhotoKit's burst identifier | `BURST` followed by the timestamp in the file name, as Pixel names them |
+
+> [!NOTE]
+> On Android, depth or bursts that a manufacturer keeps in a format of its own, as Samsung does,
+> are not recognised: those photos show up as ordinary ones.
+
+---
+
 ## 📱 Sample app
 
 A runnable gallery that uses all three artifacts lives in [`sample/`](sample/): a grid, a
@@ -502,7 +584,6 @@ Up front, because these are the things you'll go looking for:
 - 🔔 **Change observation.** No callback when the library changes under you. Re-stream to refresh.
 - 🖥️ **Desktop, web, macOS.** Android and iOS only: consistency across two platforms beats a
   longer list.
-- 📷 **Live Photos, RAW, depth data, bursts.** A burst appears as its individual frames.
 
 Several of these could be added. **Say so in an issue.** 🙌
 
@@ -510,10 +591,10 @@ Several of these could be added. **Say so in an issue.** 🙌
 
 | | |
 | --- | --- |
-| **Kotlin** | 2.4.20+ |
-| **Android** | minSdk 24, compileSdk 37 |
+| **Kotlin** | 2.5.0+ |
+| **Android** | minSdk 24, compileSdk 37.1 |
 | **iOS** | 15+ |
-| **Compose Multiplatform** | 1.12+ (for `pikto-images` and `pikto-video`) |
+| **Compose Multiplatform** | 1.13+ (for `pikto-images` and `pikto-video`) |
 
 > [!NOTE]
 > The iOS 15 floor comes from Kotlin/Native, not Pikto: its `minVersion.ios` is 15.0 as of
