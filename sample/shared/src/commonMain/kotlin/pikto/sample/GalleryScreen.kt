@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import pikto.PhotoAsset
 import pikto.PhotoPermission
 import pikto.images.ImageSize
+import pikto.images.LivePhotoBadge
 import pikto.images.PrefetchPhotos
 import pikto.images.rememberPhotoImage
 
@@ -345,11 +346,19 @@ private fun AssetCell(
                 text = formatDuration(asset.durationMillis),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
             )
-        } else if (asset.isScreenshot) {
-            Badge(
-                text = "Screenshot",
-                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
-            )
+        } else {
+            if (asset.isLive) {
+                LivePhotoBadge(
+                    showLabel = false,
+                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                )
+            }
+            asset.kindLabel(includeLive = false)?.let { label ->
+                Badge(
+                    text = label,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
+                )
+            }
         }
 
         if (selectionAlpha > 0f) {

@@ -19,12 +19,17 @@ import pikto.PhotoPermission
 import pikto.collectAssets
 import pikto.delete
 import pikto.ensurePermission
+import pikto.findDuplicateGroups
+import pikto.loadBurst
 
-/** The three things the filter row can ask for. */
+/** What the filter row can ask for. */
 enum class Filter(val label: String, val query: MediaQuery) {
     All("All", MediaQuery()),
     Photos("Photos", MediaQuery.Images),
     Videos("Videos", MediaQuery.Videos),
+
+    /** Photos only, folded into duplicate groups as they arrive. */
+    Duplicates("Duplicates", MediaQuery.Images),
 }
 
 /**
@@ -160,6 +165,9 @@ class GalleryModel(
         }
     }
 
+    /** Every frame of a burst, including the ones iOS leaves out of an ordinary listing. */
+    suspend fun burstFrames(burstId: String): List<PhotoAsset> = library.loadBurst(burstId)
+
     /**
      * Collects the library as a list that grows.
      *
@@ -173,7 +181,15 @@ class GalleryModel(
         isStreaming = true
         streamJob = scope.launch {
             try {
-                library.collectAssets(filter.query).collect { assets = it }
+                library.collectAssets(filter.query).collect { all ->
+                    // Re-grouped on every emission: it is metadata only, so cheap enough, and on
+                    // iOS the groups firm up as the sizes they depend on arrive.
+                    assets = if (filter == Filter.Duplicates) {
+                        all.findDuplicateGroups().flatMap { it.assets }
+                    } else {
+                        all
+                    }
+                }
             } finally {
                 isStreaming = false
             }

@@ -68,6 +68,7 @@ fun App() {
                     onClose = { isViewerOpen = false },
                     // Closing on success, because the asset the viewer is showing is gone.
                     onDelete = { id -> model.delete(id) { isViewerOpen = false } },
+                    loadBurst = model::burstFrames,
                 )
             }
         }
