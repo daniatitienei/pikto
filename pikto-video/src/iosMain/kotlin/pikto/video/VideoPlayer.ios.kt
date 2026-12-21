@@ -41,7 +41,18 @@ import platform.CoreGraphics.CGRectZero
 import platform.CoreMedia.CMTime
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMakeWithSeconds
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSURL
+import platform.Foundation.timeIntervalSince1970
+import platform.Photos.PHAsset
+import platform.Photos.PHAssetMediaTypeImage
+import platform.Photos.PHAssetResource
+import platform.Photos.PHAssetResourceManager
+import platform.Photos.PHAssetResourceRequestOptions
+import platform.Photos.PHAssetResourceTypeFullSizePairedVideo
+import platform.Photos.PHAssetResourceTypePairedVideo
 import platform.Photos.PHImageManager
 import platform.Photos.PHVideoRequestOptions
 import platform.darwin.dispatch_async
@@ -290,6 +301,7 @@ private suspend fun playerItemFor(
     onDownloadProgress: (Float?) -> Unit = {},
 ): AVPlayerItem? {
     val asset = phAssetFor(assetId) ?: return null
+    if (asset.mediaType == PHAssetMediaTypeImage) return livePhotoItemFor(asset, onDownloadProgress)
     val options = PHVideoRequestOptions().apply {
         networkAccessAllowed = true
         progressHandler = { progress, _, _, _ ->
@@ -308,6 +320,51 @@ private suspend fun playerItemFor(
     } finally {
         dispatch_async(dispatch_get_main_queue()) { onDownloadProgress(null) }
     }
+}
+
+/**
+ * The motion half of a Live Photo, or `null` for a still that has none.
+ *
+ * Photos has no player item for it. The paired video is a resource of the photo, so it is written
+ * out to a file once and played from there. The file name carries the modification date, so an
+ * edit to the Live Photo, which re-renders its video, never plays the stale one.
+ */
+private suspend fun livePhotoItemFor(
+    asset: PHAsset,
+    onDownloadProgress: (Float?) -> Unit,
+): AVPlayerItem? {
+    val resources = PHAssetResource.assetResourcesForAsset(asset).filterIsInstance<PHAssetResource>()
+    // The full-size one exists only once the Live Photo has been edited, and is what Photos plays.
+    val video = resources.firstOrNull { it.type == PHAssetResourceTypeFullSizePairedVideo }
+        ?: resources.firstOrNull { it.type == PHAssetResourceTypePairedVideo }
+        ?: return null
+    val edited = asset.modificationDate?.timeIntervalSince1970?.toLong() ?: 0L
+    val name = "pikto-live-${asset.localIdentifier.filter(Char::isLetterOrDigit)}-${video.type}-$edited.mov"
+    val path = NSTemporaryDirectory() + name
+    val url = NSURL.fileURLWithPath(path)
+    if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
+        val options = PHAssetResourceRequestOptions().apply {
+            networkAccessAllowed = true
+            progressHandler = { progress ->
+                val fraction = progress.toFloat().coerceIn(0f, 1f)
+                dispatch_async(dispatch_get_main_queue()) { onDownloadProgress(fraction) }
+            }
+        }
+        val written = try {
+            suspendCancellableCoroutine { continuation ->
+                PHAssetResourceManager.defaultManager().writeDataForAssetResource(
+                    resource = video,
+                    toFile = url,
+                    options = options,
+                    completionHandler = { error -> continuation.resume(error == null) },
+                )
+            }
+        } finally {
+            dispatch_async(dispatch_get_main_queue()) { onDownloadProgress(null) }
+        }
+        if (!written) return null
+    }
+    return AVPlayerItem(uRL = url)
 }
 
 /** Playback category, so a clip is audible even with the ringer switch flipped to silent. */

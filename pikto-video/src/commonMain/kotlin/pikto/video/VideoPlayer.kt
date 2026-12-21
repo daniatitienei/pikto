@@ -156,6 +156,12 @@ public fun rememberVideoPlaybackState(assetId: String?): VideoPlaybackState =
  * The usual thing to pass is `state.hasRenderedFirstFrame`, with a still of the same asset drawn
  * underneath.
  *
+ * ### Live Photos
+ * The id of a photo with `PhotoSubtype.LIVE` plays its motion: the paired clip of a Live Photo on
+ * iOS, written out of PhotoKit to a temporary file the first time, and the video embedded in a
+ * Motion Photo on Android. Pass `repeat = false` for the press-and-hold playback the Photos app
+ * does.
+ *
  * @param volume Between 0 and 1. Audio focus is negotiated with the rest of the device either way.
  * @param repeat Whether the clip loops. Short clips being reviewed usually should; a feature-length
  *   video should not.
