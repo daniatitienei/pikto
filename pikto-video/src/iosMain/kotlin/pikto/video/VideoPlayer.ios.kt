@@ -44,6 +44,8 @@ import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.Foundation.NSNotificationCenter
 import platform.Photos.PHImageManager
 import platform.Photos.PHVideoRequestOptions
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIColor
 import platform.UIKit.UIView
@@ -134,7 +136,9 @@ public actual fun VideoPlayer(
 
     LaunchedEffect(player, assetId) {
         if (assetId == null) return@LaunchedEffect
-        val item = queued.take(assetId) ?: playerItemFor(assetId) ?: return@LaunchedEffect
+        val item = queued.take(assetId)
+            ?: playerItemFor(assetId) { progress -> latestState.downloadProgress = progress }
+            ?: return@LaunchedEffect
         player.replaceCurrentItemWithPlayerItem(item)
         // The play/pause effect below is keyed to the flag, not the asset, so it does not re-run
         // when the clip changes. This is what actually starts the one that just landed.
@@ -276,15 +280,33 @@ private fun observeLoop(player: AVPlayer): NSObjectProtocol =
         player.play()
     }
 
-private suspend fun playerItemFor(assetId: String): AVPlayerItem? {
+/**
+ * [onDownloadProgress] hears about an iCloud download, if there is one, and gets `null` once the
+ * item is ready or the fetch has failed. It is always called on the main thread, because what it
+ * writes is Compose state.
+ */
+private suspend fun playerItemFor(
+    assetId: String,
+    onDownloadProgress: (Float?) -> Unit = {},
+): AVPlayerItem? {
     val asset = phAssetFor(assetId) ?: return null
-    val options = PHVideoRequestOptions().apply { networkAccessAllowed = true }
-    return suspendCancellableCoroutine { continuation ->
-        PHImageManager.defaultManager().requestPlayerItemForVideo(
-            asset = asset,
-            options = options,
-            resultHandler = { item, _ -> continuation.resume(item) },
-        )
+    val options = PHVideoRequestOptions().apply {
+        networkAccessAllowed = true
+        progressHandler = { progress, _, _, _ ->
+            val fraction = progress.toFloat().coerceIn(0f, 1f)
+            dispatch_async(dispatch_get_main_queue()) { onDownloadProgress(fraction) }
+        }
+    }
+    return try {
+        suspendCancellableCoroutine { continuation ->
+            PHImageManager.defaultManager().requestPlayerItemForVideo(
+                asset = asset,
+                options = options,
+                resultHandler = { item, _ -> continuation.resume(item) },
+            )
+        }
+    } finally {
+        dispatch_async(dispatch_get_main_queue()) { onDownloadProgress(null) }
     }
 }
 

@@ -346,6 +346,21 @@ PrefetchPhotos(assetIds = upcomingIds, size = ImageSize.Thumbnail(320))
 Recomputing the window on every scroll is fine. That's the intended use: ids already cached or
 already in flight cost nothing.
 
+### ☁️ iCloud downloads
+
+A photo whose original lives only in iCloud is downloaded before it decodes, which can take a few
+seconds. `rememberDownloadProgress` says how far along that is, so the placeholder can show it:
+
+```kotlin
+PhotoImage(asset.id, ImageSize.Full, contentDescription = null, placeholder = {
+    val progress = rememberDownloadProgress(asset.id)
+    if (progress != null) CircularProgressIndicator(progress = { progress })
+})
+```
+
+Clips do the same through `VideoPlaybackState.downloadProgress`. Both are always `null` on Android,
+where MediaStore only lists files that are already on the device.
+
 ### ⚙️ Configuring the loader
 
 `PhotoImage` uses a process-wide loader with sensible defaults. Bring your own when you want
@@ -488,8 +503,6 @@ Up front, because these are the things you'll go looking for:
 - 🖥️ **Desktop, web, macOS.** Android and iOS only: consistency across two platforms beats a
   longer list.
 - 📷 **Live Photos, RAW, depth data, bursts.** A burst appears as its individual frames.
-- ☁️ **Cloud fetch progress.** iCloud downloads are allowed and awaited, but there's no progress
-  callback.
 
 Several of these could be added. **Say so in an issue.** 🙌
 

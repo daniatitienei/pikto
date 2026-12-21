@@ -15,6 +15,9 @@ All notable changes to Pikto are recorded here. The format follows
 - **pikto-images:** `CacheSize.SMALL`, `MEDIUM` and `LARGE` presets, so a loader's caches can be
   sized with `ImageLoaderConfig(CacheSize.LARGE)` instead of three byte counts. The byte-count
   parameters still work for anything a preset does not cover.
+- **pikto-images, pikto-video:** iCloud download progress. `rememberDownloadProgress(assetId)` and
+  `PhotoImageLoader.downloadProgress` report how far a photo's original has come down, and
+  `VideoPlaybackState.downloadProgress` does the same for a clip. Always `null` on Android.
 
 ### Changed
 

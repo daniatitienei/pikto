@@ -10,6 +10,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import pikto.phAssetFor
 import platform.CoreGraphics.CGSize
 import platform.CoreGraphics.CGSizeMake
@@ -34,6 +38,8 @@ internal class IosPhotoImageLoader(config: ImageLoaderConfig) : PhotoImageLoader
     private val diskCache = config.diskCache ?: IosPhotoDiskCache(config.diskCacheBytes)
 
     private val imageManager = PHCachingImageManager()
+    private val downloads = MutableStateFlow<Map<String, Float>>(emptyMap())
+    override val downloadProgress: StateFlow<Map<String, Float>> = downloads.asStateFlow()
     private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fullImageJobs = DecodeJobs<String>(loadScope, config.maxParallelFullDecodes) {
         loadFullImageCached(it)
@@ -137,16 +143,27 @@ internal class IosPhotoImageLoader(config: ImageLoaderConfig) : PhotoImageLoader
      */
     private suspend fun requestImage(assetId: String, targetSize: CValue<CGSize>): UIImage? {
         val asset = phAssetFor(assetId) ?: return null
-        return suspendCancellableCoroutine { continuation ->
-            val resumed = AtomicInt(0)
-            imageManager.requestImageForAsset(
-                asset = asset,
-                targetSize = targetSize,
-                contentMode = PHImageContentModeAspectFit,
-                options = highQualityOptions(),
-            ) { image, _ ->
-                if (resumed.compareAndSet(0, 1)) continuation.resume(image)
+        val options = highQualityOptions().apply {
+            // Only called when the original has to come down from iCloud, on a queue of Photos'
+            // choosing. The flow is thread safe, so it is written from there directly.
+            progressHandler = { progress, _, _, _ ->
+                downloads.update { it + (assetId to progress.toFloat().coerceIn(0f, 1f)) }
             }
+        }
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                val resumed = AtomicInt(0)
+                imageManager.requestImageForAsset(
+                    asset = asset,
+                    targetSize = targetSize,
+                    contentMode = PHImageContentModeAspectFit,
+                    options = options,
+                ) { image, _ ->
+                    if (resumed.compareAndSet(0, 1)) continuation.resume(image)
+                }
+            }
+        } finally {
+            downloads.update { it - assetId }
         }
     }
 

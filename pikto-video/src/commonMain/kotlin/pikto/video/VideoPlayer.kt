@@ -58,6 +58,16 @@ public class VideoPlaybackState {
     public var hasRenderedFirstFrame: Boolean by mutableStateOf(false)
         internal set
 
+    /**
+     * How far the clip's iCloud download has got, from 0 to 1, or `null` when nothing is being
+     * downloaded. Always `null` on Android, where every clip MediaStore lists is already local.
+     *
+     * Show it over the still while [hasRenderedFirstFrame] is false: a clip that has to come down
+     * from iCloud first can take seconds to start, and a progress ring says why.
+     */
+    public var downloadProgress: Float? by mutableStateOf(null)
+        internal set
+
     private var pendingSeekMillis: Long? by mutableStateOf(null)
 
     public fun play() {

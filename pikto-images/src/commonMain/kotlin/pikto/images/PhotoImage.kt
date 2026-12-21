@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,29 @@ public fun rememberPhotoImage(
         image = loader.load(assetId, size)
     }
     return image
+}
+
+/**
+ * How far the iCloud download behind [assetId] has got, from 0 to 1, or `null` when nothing is
+ * downloading. Always `null` on Android.
+ *
+ * Meant for a [PhotoImage] placeholder, so a photo that has to come down from iCloud shows
+ * progress instead of an empty box:
+ *
+ * ```kotlin
+ * PhotoImage(asset.id, ImageSize.Full, contentDescription = null, placeholder = {
+ *     val progress = rememberDownloadProgress(asset.id)
+ *     if (progress != null) CircularProgressIndicator(progress = { progress })
+ * })
+ * ```
+ */
+@Composable
+public fun rememberDownloadProgress(
+    assetId: String?,
+    loader: PhotoImageLoader = LocalPhotoImageLoader.current,
+): Float? {
+    val downloads by loader.downloadProgress.collectAsState()
+    return assetId?.let(downloads::get)
 }
 
 /**

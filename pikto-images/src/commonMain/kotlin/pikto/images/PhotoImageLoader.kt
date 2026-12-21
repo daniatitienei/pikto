@@ -1,6 +1,8 @@
 package pikto.images
 
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Decodes assets out of the photo library into Compose [ImageBitmap]s, through a memory cache and
@@ -40,7 +42,20 @@ public interface PhotoImageLoader {
      * nothing, which makes re-issuing an overlapping window on every scroll cheap.
      */
     public fun prefetch(assetIds: List<String>, size: ImageSize)
+
+    /**
+     * iCloud downloads in flight, as asset id to progress from 0 to 1. An asset is in here only
+     * while its original is being fetched from iCloud to decode it, and drops out as soon as the
+     * decode has what it needs, whether that succeeded or not.
+     *
+     * Always empty on Android, where MediaStore only lists files that are already on the device.
+     * Read it through [rememberDownloadProgress] in a composable.
+     */
+    public val downloadProgress: StateFlow<Map<String, Float>>
+        get() = NoDownloads
 }
+
+private val NoDownloads: StateFlow<Map<String, Float>> = MutableStateFlow(emptyMap())
 
 /**
  * Budgets and limits for a [PhotoImageLoader].
