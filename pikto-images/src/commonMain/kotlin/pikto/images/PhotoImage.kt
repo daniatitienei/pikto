@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -21,6 +22,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import pikto.PhotoAsset
 
 /**
  * The loader that [PhotoImage] and [rememberPhotoImage] read from.
@@ -164,6 +167,54 @@ public fun PhotoImage(
                 alpha = alpha,
                 colorFilter = colorFilter,
                 filterQuality = filterQuality,
+            )
+        }
+    }
+}
+
+/**
+ * Draws [asset], like the overload that takes an id, and marks it with a [LivePhotoBadge] in the
+ * top start corner if it is a Live Photo.
+ *
+ * The badge follows [size]: the mark alone on a [ImageSize.Thumbnail], where a label would cover
+ * half the cell, and the mark with `LIVE` on [ImageSize.Full].
+ *
+ * @param showLiveBadge `false` to draw no badge, for a screen that marks Live Photos its own way or
+ *   puts the badge somewhere other than over the photo.
+ */
+@Composable
+public fun PhotoImage(
+    asset: PhotoAsset,
+    size: ImageSize,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    alpha: Float = DefaultAlpha,
+    colorFilter: ColorFilter? = null,
+    filterQuality: FilterQuality = DrawScope.DefaultFilterQuality,
+    loader: PhotoImageLoader = LocalPhotoImageLoader.current,
+    showLiveBadge: Boolean = true,
+    placeholder: @Composable BoxScope.() -> Unit = {},
+) {
+    Box(modifier) {
+        PhotoImage(
+            assetId = asset.id,
+            size = size,
+            contentDescription = contentDescription,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = contentScale,
+            alignment = alignment,
+            alpha = alpha,
+            colorFilter = colorFilter,
+            filterQuality = filterQuality,
+            loader = loader,
+            placeholder = placeholder,
+        )
+        if (showLiveBadge && asset.isLive) {
+            LivePhotoBadge(
+                showLabel = size == ImageSize.Full,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
             )
         }
     }
