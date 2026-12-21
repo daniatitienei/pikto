@@ -54,13 +54,19 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
         if (query.mediaTypes.isEmpty()) return@flow
 
         val direction = if (query.sortOrder == SortOrder.NEWEST_FIRST) "DESC" else "ASC"
+        // The same fallback takenAtMillis applies, in SQL. Sorting on DATE_TAKEN alone put every
+        // row without one (downloads, anything saved by a messaging app) after the rest, out of
+        // the order the merge below relies on.
+        val orderBy = "CASE WHEN ${MediaStore.MediaColumns.DATE_TAKEN} > 0 " +
+            "THEN ${MediaStore.MediaColumns.DATE_TAKEN} " +
+            "ELSE ${MediaStore.MediaColumns.DATE_ADDED} * 1000 END $direction"
         val imageCursor = if (query.wantsImages) {
             resolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 imageProjection(),
                 null,
                 null,
-                "${MediaStore.Images.Media.DATE_TAKEN} $direction",
+                orderBy,
             )
         } else {
             null
@@ -71,7 +77,7 @@ internal class AndroidPhotoLibrary(context: Context) : PhotoLibrary {
                 videoProjection(),
                 null,
                 null,
-                "${MediaStore.Video.Media.DATE_TAKEN} $direction",
+                orderBy,
             )
         } else {
             null
