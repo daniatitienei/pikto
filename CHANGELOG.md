@@ -6,6 +6,13 @@ All notable changes to Pikto are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- **pikto-core:** `findDuplicateGroups()` groups copies and near copies of photos from metadata
+  alone (dimensions, size, capture time), with no decoding. `EXACT` groups share dimensions and
+  size to the byte; `SIMILAR` groups are bursts shot within five seconds and three percent in size
+  of each other. Both thresholds are parameters.
+
 ### Changed
 
 - **Consuming apps now need `compileSdk 37.1`.** Compose Multiplatform 1.13 is built on Jetpack

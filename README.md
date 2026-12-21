@@ -261,6 +261,31 @@ outcome. That's why `Cancelled` sits beside `Failed` rather than inside it.
 > Nothing is deleted permanently. Android moves assets to the MediaStore trash and iOS to
 > *Recently Deleted*. Both are recoverable for about thirty days.
 
+### 👯 Finding duplicates
+
+```kotlin
+val groups: List<DuplicateGroup> = library.loadAll(MediaQuery.Images).findDuplicateGroups()
+
+val safeToDelete = groups
+    .filter { it.tier == DuplicateTier.EXACT }
+    .flatMap { it.assets.drop(1) } // Keep the oldest copy of each.
+```
+
+Metadata only: dimensions, file size and capture time. Nothing is decoded, so it's cheap enough to
+re-run on every refresh, even over tens of thousands of photos.
+
+| Tier | Means | What to do with it |
+| --- | --- | --- |
+| `EXACT` | Same dimensions, same size to the byte. Nearly always one file saved twice. | Safe to pre-select, keeping one. |
+| `SIMILAR` | Same dimensions, shot within 5 seconds and 3% in size of each other: a burst or several attempts. | Let the user choose. |
+
+Both thresholds are parameters: `findDuplicateGroups(burstWindow = 2.seconds, sizeTolerance = 0.01)`.
+Groups come newest first, and each asset lands in at most one of them.
+
+> [!NOTE]
+> Assets whose size isn't known yet are skipped. On iOS sizes arrive *after* the assets, so run it on
+> `loadAll()` or on the last `collectAssets()` emission, with `includeSizes` left on.
+
 ### 🏷️ What a `PhotoAsset` is
 
 ```kotlin
