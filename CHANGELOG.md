@@ -12,6 +12,9 @@ All notable changes to Pikto are recorded here. The format follows
   alone (dimensions, size, capture time), with no decoding. `EXACT` groups share dimensions and
   size to the byte; `SIMILAR` groups are bursts shot within five seconds and three percent in size
   of each other. Both thresholds are parameters.
+- **pikto-images:** `CacheSize.SMALL`, `MEDIUM` and `LARGE` presets, so a loader's caches can be
+  sized with `ImageLoaderConfig(CacheSize.LARGE)` instead of three byte counts. The byte-count
+  parameters still work for anything a preset does not cover.
 
 ### Changed
 

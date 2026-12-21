@@ -349,20 +349,28 @@ already in flight cost nothing.
 ### ⚙️ Configuring the loader
 
 `PhotoImage` uses a process-wide loader with sensible defaults. Bring your own when you want
-different budgets:
+bigger or smaller caches. Most apps only need to pick a size:
 
 ```kotlin
-val loader = remember {
-    PhotoImageLoader(
-        ImageLoaderConfig(
-            thumbnailMemoryBytes = 32L * 1024 * 1024,
-            fullImageMemoryBytes = 128L * 1024 * 1024,
-            diskCacheBytes = 80L * 1024 * 1024,
-        )
-    )
-}
+val loader = remember { PhotoImageLoader(ImageLoaderConfig(CacheSize.LARGE)) }
 
 ProvidePhotoImageLoader(loader) { App() }
+```
+
+| `CacheSize` | Thumbnails in memory | Full images in memory | Thumbnails on disk |
+| --- | --- | --- | --- |
+| `SMALL` | 12 MB | 48 MB | 20 MB |
+| `MEDIUM` *(default)* | 24 MB | 96 MB | 40 MB |
+| `LARGE` | 48 MB | 192 MB | 80 MB |
+
+When no preset fits, set the bytes yourself:
+
+```kotlin
+ImageLoaderConfig(
+    thumbnailMemoryBytes = 32L * 1024 * 1024,
+    fullImageMemoryBytes = 128L * 1024 * 1024,
+    diskCacheBytes = 80L * 1024 * 1024,
+)
 ```
 
 > [!WARNING]

@@ -59,15 +59,46 @@ public interface PhotoImageLoader {
  *   wider window pays off.
  * @property diskCache Somewhere other than the platform cache directory to keep encoded
  *   thumbnails, or `null` for the default. Pass [PhotoDiskCache.None] to keep nothing on disk.
+ *
+ * Most apps never need the byte counts: pick a [CacheSize] instead.
+ *
+ * ```kotlin
+ * ImageLoaderConfig(CacheSize.LARGE)
+ * ```
+ *
+ * Set the bytes directly only when a preset does not fit:
+ *
+ * ```kotlin
+ * ImageLoaderConfig(
+ *     thumbnailMemoryBytes = 32L * 1024 * 1024,
+ *     fullImageMemoryBytes = 128L * 1024 * 1024,
+ *     diskCacheBytes = 80L * 1024 * 1024,
+ * )
+ * ```
  */
 public data class ImageLoaderConfig(
-    val thumbnailMemoryBytes: Long = 24L * 1024 * 1024,
-    val fullImageMemoryBytes: Long = 96L * 1024 * 1024,
-    val diskCacheBytes: Long = 40L * 1024 * 1024,
+    val thumbnailMemoryBytes: Long = CacheSize.MEDIUM.thumbnailMemoryBytes,
+    val fullImageMemoryBytes: Long = CacheSize.MEDIUM.fullImageMemoryBytes,
+    val diskCacheBytes: Long = CacheSize.MEDIUM.diskCacheBytes,
     val maxParallelFullDecodes: Int = 2,
     val maxParallelThumbnailDecodes: Int = 3,
     val diskCache: PhotoDiskCache? = null,
 ) {
+    /** All three cache budgets from one [CacheSize] preset. */
+    public constructor(
+        cacheSize: CacheSize,
+        maxParallelFullDecodes: Int = 2,
+        maxParallelThumbnailDecodes: Int = 3,
+        diskCache: PhotoDiskCache? = null,
+    ) : this(
+        thumbnailMemoryBytes = cacheSize.thumbnailMemoryBytes,
+        fullImageMemoryBytes = cacheSize.fullImageMemoryBytes,
+        diskCacheBytes = cacheSize.diskCacheBytes,
+        maxParallelFullDecodes = maxParallelFullDecodes,
+        maxParallelThumbnailDecodes = maxParallelThumbnailDecodes,
+        diskCache = diskCache,
+    )
+
     init {
         require(thumbnailMemoryBytes > 0) { "thumbnailMemoryBytes must be positive" }
         require(fullImageMemoryBytes > 0) { "fullImageMemoryBytes must be positive" }
@@ -76,6 +107,27 @@ public data class ImageLoaderConfig(
         require(maxParallelThumbnailDecodes > 0) { "maxParallelThumbnailDecodes must be positive" }
     }
 }
+
+/**
+ * Ready-made cache budgets for [ImageLoaderConfig], scaled together so the memory and disk caches
+ * stay in proportion to each other.
+ */
+public enum class CacheSize(
+    internal val thumbnailMemoryBytes: Long,
+    internal val fullImageMemoryBytes: Long,
+    internal val diskCacheBytes: Long,
+) {
+    /** Half of [MEDIUM]: 12 MB of thumbnails, 48 MB of full images, 20 MB on disk. */
+    SMALL(thumbnailMemoryBytes = 12 * MB, fullImageMemoryBytes = 48 * MB, diskCacheBytes = 20 * MB),
+
+    /** The default: 24 MB of thumbnails, 96 MB of full images, 40 MB on disk. */
+    MEDIUM(thumbnailMemoryBytes = 24 * MB, fullImageMemoryBytes = 96 * MB, diskCacheBytes = 40 * MB),
+
+    /** Twice [MEDIUM], for galleries that scroll far and come back often. */
+    LARGE(thumbnailMemoryBytes = 48 * MB, fullImageMemoryBytes = 192 * MB, diskCacheBytes = 80 * MB),
+}
+
+private const val MB: Long = 1024L * 1024
 
 /**
  * Creates a [PhotoImageLoader] for the current platform.
