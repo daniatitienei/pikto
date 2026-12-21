@@ -15,7 +15,11 @@ kotlin {
 
     android {
         namespace = "pikto.core"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
 
         compilerOptions {
@@ -34,7 +38,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity)
-            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.core)
             implementation(libs.androidx.startup)
         }
     }

@@ -21,7 +21,11 @@ val piktoVersion: String = providers.gradleProperty("VERSION_NAME").get()
 kotlin {
     android {
         namespace = "pikto.sample.shared"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
 
         compilerOptions {
@@ -44,9 +48,9 @@ kotlin {
             api(libs.compose.runtime)
             api(libs.compose.ui)
             implementation(libs.compose.foundation)
-            // Via the plugin accessor rather than the catalog: material3 is versioned on its own
-            // line and does not follow the compose-multiplatform version.
-            implementation(compose.material3)
+            // Its own catalog version: material3 has been versioned apart from Compose
+            // Multiplatform before, even though 1.13.0 lines up with it.
+            implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.core)
         }
     }

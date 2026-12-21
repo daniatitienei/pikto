@@ -6,6 +6,18 @@ All notable changes to Pikto are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- **Consuming apps now need `compileSdk 37.1`.** Compose Multiplatform 1.13 is built on Jetpack
+  Compose 1.13, whose AAR metadata refuses any module compiled against less than API 37.1. It
+  reaches you through `pikto-images` and `pikto-video` whether or not you name Compose yourself.
+  With AGP 9 that is `compileSdk { version = release(37) { minorApiLevel = 1 } }`. `minSdk` stays
+  at 24 and nothing changes at runtime.
+- Toolchain moved to Kotlin 2.5.0, Compose Multiplatform 1.13.0, AGP 9.5.3, Gradle 9.9.4,
+  `androidx.core` 1.20.0, `androidx.activity` 1.13.1 and Dokka 2.3.1.
+- **pikto-core:** depends on `androidx.core:core` rather than `core-ktx`, which has been an empty
+  artifact since 1.19.0 now that its extensions live in `core` itself.
+
 ## 1.0.1
 
 ### Changed

@@ -53,7 +53,7 @@ internal class AndroidPhotoDiskCache(
     private fun fileFor(key: String): File = File(directory, diskFileName(key))
 
     private fun trim() {
-        runCatching {
+        try {
             val files = directory.listFiles()?.sortedBy(File::lastModified) ?: return
             var total = files.sumOf(File::length)
             for (file in files) {
@@ -61,6 +61,8 @@ internal class AndroidPhotoDiskCache(
                 total -= file.length()
                 file.delete()
             }
+        } catch (_: Exception) {
+            // Best effort. An untrimmed cache is only larger than asked until the next launch.
         }
     }
 
