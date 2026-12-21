@@ -22,6 +22,7 @@ import platform.Photos.PHImageContentModeAspectFit
 import platform.Photos.PHImageRequestOptions
 import platform.Photos.PHImageRequestOptionsDeliveryModeHighQualityFormat
 import platform.Photos.PHImageRequestOptionsResizeModeExact
+import platform.Foundation.NSData
 import platform.UIKit.UIImage
 import platform.UIKit.UIScreen
 import kotlin.concurrent.AtomicInt
@@ -92,6 +93,42 @@ internal class IosPhotoImageLoader(config: ImageLoaderConfig) : PhotoImageLoader
                     )
                 }
             }
+        }
+    }
+
+    override suspend fun loadDepthMap(assetId: String): ImageBitmap? {
+        val key = depthMapCacheKey(assetId)
+        fullImageCache.get(key)?.let { return it }
+        return withContext(Dispatchers.Default) {
+            val data = requestImageData(assetId) ?: return@withContext null
+            val depthMap = data.disparityImageBitmap() ?: return@withContext null
+            fullImageCache.put(key, depthMap)
+            depthMap
+        }
+    }
+
+    /**
+     * The original's encoded bytes, which is where the depth data lives: a rendered `UIImage` has
+     * already dropped it.
+     */
+    private suspend fun requestImageData(assetId: String): NSData? {
+        val asset = phAssetFor(assetId) ?: return null
+        val options = PHImageRequestOptions().apply {
+            deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat
+            networkAccessAllowed = true
+            progressHandler = { progress, _, _, _ ->
+                downloads.update { it + (assetId to progress.toFloat().coerceIn(0f, 1f)) }
+            }
+        }
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                val resumed = AtomicInt(0)
+                imageManager.requestImageDataAndOrientationForAsset(asset, options) { data, _, _, _ ->
+                    if (resumed.compareAndSet(0, 1)) continuation.resume(data)
+                }
+            }
+        } finally {
+            downloads.update { it - assetId }
         }
     }
 

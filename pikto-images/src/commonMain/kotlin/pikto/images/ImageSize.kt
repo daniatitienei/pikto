@@ -38,3 +38,6 @@ internal fun ImageSize.cacheKey(assetId: String): String = when (this) {
 
 /** Keyed by side as well as id, because a grid and a row want different boxes of the same photo. */
 internal data class ThumbnailRequest(val assetId: String, val sidePx: Int)
+
+/** Depth maps share the full image cache, under a key no [ImageSize] can produce. */
+internal fun depthMapCacheKey(assetId: String): String = "$assetId@depth"

@@ -74,6 +74,28 @@ public fun rememberPhotoImage(
 }
 
 /**
+ * The depth map behind [assetId], or `null` while it loads and for a photo without one. See
+ * [PhotoImageLoader.loadDepthMap] for what it looks like and where it comes from.
+ *
+ * ```kotlin
+ * if (asset.hasDepth) {
+ *     rememberDepthMap(asset.id)?.let { Image(it, contentDescription = null, Modifier.fillMaxSize()) }
+ * }
+ * ```
+ */
+@Composable
+public fun rememberDepthMap(
+    assetId: String?,
+    loader: PhotoImageLoader = LocalPhotoImageLoader.current,
+): ImageBitmap? {
+    var depthMap by remember(assetId, loader) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(assetId, loader) {
+        if (assetId != null) depthMap = loader.loadDepthMap(assetId)
+    }
+    return depthMap
+}
+
+/**
  * How far the iCloud download behind [assetId] has got, from 0 to 1, or `null` when nothing is
  * downloading. Always `null` on Android.
  *

@@ -53,6 +53,20 @@ public interface PhotoImageLoader {
      */
     public val downloadProgress: StateFlow<Map<String, Float>>
         get() = NoDownloads
+
+    /**
+     * The depth map of a photo with [pikto.PhotoSubtype.DEPTH], as a greyscale image where near is
+     * bright and far is dark, or `null` if the photo carries none this loader can read.
+     *
+     * Usually smaller than the photo (a few hundred pixels a side) and in the same orientation, so
+     * draw it scaled to the photo's box. Kept in the full image memory cache once loaded.
+     *
+     * - **iOS:** the disparity data any Portrait or depth-capturing camera writes.
+     * - **Android:** JPEGs in Dynamic Depth 1.0, which Pixel and most Android cameras write for
+     *   Portrait shots, or in Google's older 2014 depth format. Manufacturers that keep depth in a
+     *   private format of their own, Samsung among them, come back `null`.
+     */
+    public suspend fun loadDepthMap(assetId: String): ImageBitmap? = null
 }
 
 private val NoDownloads: StateFlow<Map<String, Float>> = MutableStateFlow(emptyMap())

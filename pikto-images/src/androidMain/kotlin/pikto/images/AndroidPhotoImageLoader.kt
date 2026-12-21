@@ -3,6 +3,10 @@ package pikto.images
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.MediaStore
@@ -79,6 +83,45 @@ internal class AndroidPhotoImageLoader(
             is ImageSize.Thumbnail ->
                 thumbnailJobs.prefetch(assetIds.map { ThumbnailRequest(it, size.sidePx) })
         }
+    }
+
+    override suspend fun loadDepthMap(assetId: String): ImageBitmap? {
+        if (isVideoAssetId(assetId)) return null
+        val key = depthMapCacheKey(assetId)
+        fullImageCache.get(key)?.let { return it }
+        val depthMap = withContext(Dispatchers.IO) { decodeDepthMap(assetId) } ?: return null
+        return depthMap.asImageBitmap().also { fullImageCache.put(key, it) }
+    }
+
+    /**
+     * Reads the whole file, because Dynamic Depth appends the depth image after the photo and only
+     * the end of the file says where it starts. A one-off per viewed photo, never per grid cell.
+     */
+    private fun decodeDepthMap(assetId: String): Bitmap? = try {
+        val file = appContext.contentResolver.openInputStream(photoAssetUri(assetId))
+            ?.use { it.readBytes() }
+        val encoded = file?.let(::findEmbeddedDepthMap)
+        encoded
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            ?.toNearIsBright()
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Both Android depth formats store the nearest point as black. */
+    private fun Bitmap.toNearIsBright(): Bitmap {
+        val inverted = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val invert = ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        Canvas(inverted).drawBitmap(this, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(invert) })
+        recycle()
+        return inverted
     }
 
     private fun cacheFor(size: ImageSize): MemoryImageCache =
