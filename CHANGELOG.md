@@ -6,6 +6,8 @@ All notable changes to Pikto are recorded here. The format follows
 
 ## Unreleased
 
+## 1.1.0
+
 ### Added
 
 - **pikto-core:** `findDuplicateGroups()` groups copies and near copies of photos from metadata

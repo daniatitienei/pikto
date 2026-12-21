@@ -89,9 +89,9 @@ Three steps and you're showing photos.
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.daniatitienei:pikto-core:1.0.1")
-            implementation("io.github.daniatitienei:pikto-images:1.0.1")  // optional
-            implementation("io.github.daniatitienei:pikto-video:1.0.1")   // optional
+            implementation("io.github.daniatitienei:pikto-core:1.1.0")
+            implementation("io.github.daniatitienei:pikto-images:1.1.0")  // optional
+            implementation("io.github.daniatitienei:pikto-video:1.1.0")   // optional
         }
     }
 }
