@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📸 Pikto
+<img src=".github/banner.png" alt="Pikto" width="100%">
 
 **The device photo library, in Compose Multiplatform.**
 
